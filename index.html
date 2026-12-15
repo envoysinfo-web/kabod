@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>KABOD 2026 - DP Generator</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        body {
+            background-color: #140805;
+            color: #ffffff;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 25px 15px;
+            min-height: 100vh;
+        }
+        h1 {
+            color: #ff9933;
+            margin-bottom: 8px;
+            text-align: center;
+            font-size: 1.8rem;
+        }
+        p.subtitle {
+            color: #d4b8b0;
+            margin-bottom: 25px;
+            text-align: center;
+            font-size: 0.95rem;
+        }
+        .container {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 30px;
+            justify-content: center;
+            max-width: 1000px;
+            width: 100%;
+        }
+        .controls {
+            background: #24110b;
+            padding: 25px;
+            border-radius: 12px;
+            border: 1px solid #4a2318;
+            flex: 1;
+            min-width: 300px;
+            max-width: 400px;
+            display: flex;
+            flex-direction: column;
+            gap: 18px;
+            height: fit-content;
+        }
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+        label {
+            font-weight: 600;
+            font-size: 0.9rem;
+            color: #f5d6cc;
+        }
+        input[type="text"], input[type="file"] {
+            padding: 10px 12px;
+            border-radius: 6px;
+            border: 1px solid #5e2c1e;
+            background: #140805;
+            color: #fff;
+            font-size: 1rem;
+        }
+        input[type="range"] {
+            accent-color: #ff6600;
+            cursor: pointer;
+        }
+        .slider-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+        button {
+            background: linear-gradient(135deg, #ff6600, #cc2900);
+            color: white;
+            border: none;
+            padding: 14px;
+            border-radius: 8px;
+            font-size: 1.05rem;
+            font-weight: bold;
+            cursor: pointer;
+            transition: opacity 0.2s;
+            margin-top: 10px;
+        }
+        button:hover {
+            opacity: 0.9;
+        }
+        .preview-box {
+            flex: 1;
+            min-width: 300px;
+            max-width: 450px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        canvas {
+            width: 100%;
+            height: auto;
+            border-radius: 8px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.7);
+            border: 1px solid #4a2318;
+        }
+        .hint {
+            font-size: 0.8rem;
+            color: #a8887e;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>KABOD 2026 DP Generator</h1>
+    <p class="subtitle">Upload your photo and enter your name to generate your personalized flyer</p>
+
+    <div class="container">
+        <!-- Input Controls -->
+        <div class="controls">
+            <div class="control-group">
+                <label for="imageUpload">1. Upload Your Photo</label>
+                <input type="file" id="imageUpload" accept="image/*">
+            </div>
+
+            <div class="control-group">
+                <label for="userName">2. Enter Your Name</label>
+                <input type="text" id="userName" placeholder="e.g. John Doe" maxlength="30">
+            </div>
+
+            <div class="control-group">
+                <label for="zoomSlider">Photo Zoom</label>
+                <input type="range" id="zoomSlider" min="0.5" max="2.5" step="0.05" value="1">
+            </div>
+
+            <div class="slider-row">
+                <div class="control-group">
+                    <label for="panXSlider">Move Left / Right</label>
+                    <input type="range" id="panXSlider" min="-150" max="150" value="0">
+                </div>
+                <div class="control-group">
+                    <label for="panYSlider">Move Up / Down</label>
+                    <input type="range" id="panYSlider" min="-150" max="150" value="0">
+                </div>
+            </div>
+
+            <button id="downloadBtn">Download My Flyer</button>
+            <span class="hint">* Ensure your flyer image is saved in the same folder as <b>event-frame.jpg</b>.</span>
+        </div>
+
+        <!-- Canvas Preview -->
+        <div class="preview-box">
+            <canvas id="flyerCanvas"></canvas>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('flyerCanvas');
+        const ctx = canvas.getContext('2d');
+
+        const imageUpload = document.getElementById('imageUpload');
+        const userNameInput = document.getElementById('userName');
+        const zoomSlider = document.getElementById('zoomSlider');
+        const panXSlider = document.getElementById('panXSlider');
+        const panYSlider = document.getElementById('panYSlider');
+        const downloadBtn = document.getElementById('downloadBtn');
+
+        // Load the base flyer template
+        const templateImg = new Image();
+        templateImg.src = 'event-frame.png'; // Make sure your image filename matches this
+
+        let userImg = null;
+
+        // Coordinates mapped to your specific flyer's white box (as percentages of image dimensions)
+        const BOX_CONFIG = {
+            xPct: 0.275,      // Left edge of white box
+            yPct: 0.148,      // Top edge of white box
+            wPct: 0.443,      // Width of white box
+            hPct: 0.330,      // Height of white box
+            radiusPct: 0.015  // Rounded corner radius
+        };
+
+        templateImg.onload = function() {
+            // Set canvas internal resolution to match the original high-res flyer
+            canvas.width = templateImg.naturalWidth;
+            canvas.height = templateImg.naturalHeight;
+            drawCanvas();
+        };
+
+        // Helper function to draw a rounded rectangle clipping path
+        function drawRoundedRect(ctx, x, y, width, height, radius) {
+            ctx.beginPath();
+            ctx.moveTo(x + radius, y);
+            ctx.lineTo(x + width - radius, y);
+            ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
+            ctx.lineTo(x + width, y + height - radius);
+            ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+            ctx.lineTo(x + radius, y + height);
+            ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
+            ctx.lineTo(x, y + radius);
+            ctx.quadraticCurveTo(x, y, x + radius, y);
+            ctx.closePath();
+        }
+
+        function drawCanvas() {
+            const W = canvas.width;
+            const H = canvas.height;
+
+            // 1. Clear and draw the background flyer
+            ctx.clearRect(0, 0, W, H);
+            ctx.drawImage(templateImg, 0, 0, W, H);
+
+            // Calculate exact pixel coordinates for the white box
+            const boxX = W * BOX_CONFIG.xPct;
+            const boxY = H * BOX_CONFIG.yPct;
+            const boxW = W * BOX_CONFIG.wPct;
+            const boxH = H * BOX_CONFIG.hPct;
+            const radius = W * BOX_CONFIG.radiusPct;
+
+            // 2. Draw user's uploaded photo inside the white box
+            if (userImg) {
+                ctx.save();
+                drawRoundedRect(ctx, boxX, boxY, boxW, boxH, radius);
+                ctx.clip(); // Restrict drawing strictly inside the rounded white box
+
+                // Calculate aspect-ratio-preserving cover dimensions
+                const imgRatio = userImg.width / userImg.height;
+                const boxRatio = boxW / boxH;
+                let baseW, baseH;
+
+                if (imgRatio > boxRatio) {
+                    baseH = boxH;
+                    baseW = boxH * imgRatio;
+                } else {
+                    baseW = boxW;
+                    baseH = boxW / imgRatio;
+                }
+
+                // Apply user zoom and pan adjustments
+                const zoom = parseFloat(zoomSlider.value);
+                const panX = (parseFloat(panXSlider.value) / 100) * (boxW * 0.5);
+                const panY = (parseFloat(panYSlider.value) / 100) * (boxH * 0.5);
+
+                const drawW = baseW * zoom;
+                const drawH = baseH * zoom;
+                const drawX = boxX + (boxW - drawW) / 2 + panX;
+                const drawY = boxY + (boxH - drawH) / 2 + panY;
+
+                ctx.drawImage(userImg, drawX, drawY, drawW, drawH);
+                ctx.restore();
+            }
+
+            // 3. Draw the user's name centered right above the white box
+            const nameText = userNameInput.value.trim();
+            if (nameText) {
+                ctx.save();
+                const fontSize = Math.round(W * 0.036); // Responsive font size based on image width
+                ctx.font = `bold ${fontSize}px 'Segoe UI', Arial, sans-serif`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'bottom';
+
+                const textX = boxX + (boxW / 2);
+                const textY = boxY - (H * 0.012); // Positioned cleanly above the white box
+
+                // Add subtle dark shadow so the white text pops against the orange background
+                ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
+                ctx.shadowBlur = 8;
+                ctx.shadowOffsetX = 2;
+                ctx.shadowOffsetY = 2;
+
+                ctx.fillStyle = '#FFFFFF';
+                ctx.fillText(nameText.toUpperCase(), textX, textY);
+                ctx.restore();
+            }
+        }
+
+        // Handle image file upload
+        imageUpload.addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(event) {
+                userImg = new Image();
+                userImg.onload = function() {
+                    // Reset sliders when a new photo is uploaded
+                    zoomSlider.value = 1;
+                    panXSlider.value = 0;
+                    panYSlider.value = 0;
+                    drawCanvas();
+                };
+                userImg.src = event.target.result;
+            };
+            reader.readAsDataURL(file);
+        });
+
+        // Re-render live as user types or adjusts sliders
+        userNameInput.addEventListener('input', drawCanvas);
+        zoomSlider.addEventListener('input', drawCanvas);
+        panXSlider.addEventListener('input', drawCanvas);
+        panYSlider.addEventListener('input', drawCanvas);
+
+        // Handle download
+        downloadBtn.addEventListener('click', function() {
+            const link = document.createElement('a');
+            const cleanName = userNameInput.value.trim().replace(/\s+/g, '_') || 'My_DP';
+            link.download = `KABOD_2026_${cleanName}.png`;
+            link.href = canvas.toDataURL('image/png', 1.0);
+            link.click();
+        });
+    </script>
+</body>
+</html>
